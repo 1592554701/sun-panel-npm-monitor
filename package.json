@@ -1,0 +1,23 @@
+{
+  "name": "nixx-npm-monitor",
+  "version": "1.2.0",
+  "type": "module",
+  "scripts": {
+    "dev": "cross-env NODE_ENV=development VITE_MICRO_MODE=dev vite",
+    "build": "vite build",
+    "build:test": "cross-env NODE_ENV=development VITE_MICRO_MODE=test vite build --mode development",
+    "pack": "npm run build && node build/pack.js",
+    "pack:test": "cross-env NODE_ENV=development node build/build.js && npm run build:test && cross-env NODE_ENV=development node build/pack.js",
+    "gen": "node build/build.js"
+  },
+  "devDependencies": {
+    "@sun-panel/micro-app": "^1.0.19",
+    "adm-zip": "^0.5.10",
+    "cross-env": "^7.0.3",
+    "vite": "^5.0.0"
+  },
+  "dependencies": {
+    "lit": "^3.3.2",
+    "lit-html": "^3.3.2"
+  }
+}
