@@ -4,7 +4,7 @@
  * - Primary + fallback URL automatic failover
  * - Server-side templateReplacements for Authorization Bearer token injection
  * - Audit log retrieval, host enable/disable toggle, SSL manual renew
- * - Live host reachability & latency probe (with safe browser fallback)
+ * - Live host reachability & latency probe (strictly via spCtx.api.network.request)
  * - Pinned host preferences persisted in dataNode.user (npmPrefs)
  */
 
@@ -738,8 +738,7 @@ export async function renewCertificate(spCtx, certId) {
 
 /**
  * Live reachability & latency probe for a proxy host.
- * First attempts Sun-Panel backend HEAD request; falls back to browser no-cors fetch
- * with timer managed strictly by spCtx.api.timer.
+ * Strictly uses Sun-Panel platform spCtx.api.network.request (HEAD).
  */
 export async function probeHost(spCtx, host, portOpts = {}) {
   const targetUrl = buildPublicUrl(host, host?.domains?.[0], portOpts);
@@ -747,13 +746,12 @@ export async function probeHost(spCtx, host, portOpts = {}) {
     return { state: 'down', ms: 0, status: null, mode: 'none', error: '无域名' };
   }
 
-  // 1) Try backend proxy probe first (gives real HTTP status if whitelisted)
-  const startBackend = performance.now();
+  const start = performance.now();
   try {
     const res = await spCtx.api.network.request({
       request: { targetUrl, method: 'HEAD' },
     });
-    const ms = Math.max(1, Math.round(performance.now() - startBackend));
+    const ms = Math.max(1, Math.round(performance.now() - start));
     const status =
       typeof res?.statusCode === 'number'
         ? res.statusCode
@@ -767,42 +765,44 @@ export async function probeHost(spCtx, host, portOpts = {}) {
       mode: 'backend',
     };
   } catch (err) {
-    // Only fall back to browser probe if blocked by whitelist / permission
-    if (!isPermissionError(err) && !/whitelist|domain|not allowed|白名单|允许/i.test(err?.message || '')) {
-      // Could be target unreachable or SSL error — try browser probe anyway to verify from client perspective
-    }
-  }
-
-  // 2) Browser no-cors latency probe with spCtx.api.timer timeout cleanup
-  const start = performance.now();
-  const controller = new AbortController();
-  let timerId = null;
-  try {
-    if (spCtx?.api?.timer) {
-      timerId = spCtx.api.timer.setTimeout(() => controller.abort(), 5000);
-    }
-    await fetch(targetUrl, {
-      method: 'GET',
-      mode: 'no-cors',
-      cache: 'no-store',
-      signal: controller.signal,
-    });
     const ms = Math.max(1, Math.round(performance.now() - start));
-    return { state: 'up', ms, status: null, mode: 'browser' };
-  } catch (err) {
-    const ms = Math.max(1, Math.round(performance.now() - start));
-    const isAbort = err?.name === 'AbortError';
+    if (
+      isPermissionError(err) ||
+      /whitelist|domain|not allowed|白名单|允许|权限/i.test(err?.message || '')
+    ) {
+      return {
+        state: 'blocked',
+        ms: 0,
+        status: null,
+        mode: 'backend',
+        error: '未放行白名单',
+      };
+    }
+    const errStatus =
+      typeof err?.statusCode === 'number'
+        ? err.statusCode
+        : typeof err?.status === 'number'
+          ? err.status
+          : null;
+    if (errStatus && errStatus > 0 && errStatus < 500) {
+      return { state: 'up', ms, status: errStatus, mode: 'backend' };
+    }
+    if (errStatus && errStatus >= 500) {
+      return {
+        state: 'down',
+        ms,
+        status: errStatus,
+        mode: 'backend',
+        error: `HTTP ${errStatus}`,
+      };
+    }
     return {
       state: 'down',
       ms,
       status: null,
-      mode: 'browser',
-      error: isAbort ? '超时' : '不可达',
+      mode: 'backend',
+      error: /timeout|超时/i.test(err?.message || '') ? '超时' : '不可达',
     };
-  } finally {
-    if (timerId !== null && spCtx?.api?.timer) {
-      spCtx.api.timer.clearTimeout(timerId);
-    }
   }
 }
 

@@ -7,7 +7,7 @@ export default {
   appJsonVersion: '1.1',
   author: 'nixx',
   microAppId: 'nixx-npm-monitor',
-  version: '1.2.0',
+  version: '1.2.1',
   entry: 'main.js',
   icon: 'icon.svg',
   debug: false,

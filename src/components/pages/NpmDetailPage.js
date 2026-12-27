@@ -225,7 +225,10 @@ export class NpmDetailPage extends SunPanelPageElement {
     await Promise.all(Array.from({ length: Math.min(concurrency, targets.length) }, worker));
     this._probingAll = false;
     const upCount = targets.filter((h) => this._probeMap[h.id]?.state === 'up').length;
-    this._showToast(`测活完成：${upCount}/${targets.length} 可达`);
+    const blockedCount = targets.filter((h) => this._probeMap[h.id]?.state === 'blocked').length;
+    this._showToast(
+      `测活完成：${upCount}/${targets.length} 可达${blockedCount > 0 ? `（${blockedCount} 项未放行白名单）` : ''}`
+    );
   }
 
   async _doToggleHost(host) {
@@ -286,6 +289,9 @@ export class NpmDetailPage extends SunPanelPageElement {
       const cls = probe.ms > 300 ? 'warn' : 'ok';
       const label = probe.status ? `${probe.status} · ${probe.ms}ms` : `可达 · ${probe.ms}ms`;
       return html`<span class="probe-pill ${cls}">${label}</span>`;
+    }
+    if (probe.state === 'blocked') {
+      return html`<span class="probe-pill warn" title="该域名尚未加入 Sun-Panel 联网权限白名单，请在微应用管理 → 联网权限中放行后重试">${probe.error || '未放行白名单'}</span>`;
     }
     return html`<span class="probe-pill err">${probe.status ? `${probe.status}` : (probe.error || '不可达')} · ${probe.ms}ms</span>`;
   }
